@@ -1,0 +1,27 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "StartAndWatchOnlyTheDailyWorkflow",
+      "Effect": "Allow",
+      "Action": [
+        "airflow-serverless:StartWorkflowRun",
+        "airflow-serverless:GetWorkflowRun",
+        "airflow-serverless:ListWorkflowRuns"
+      ],
+      "Resource": [
+        "arn:aws:airflow-serverless:us-east-1:894566155139:workflow/gharchive-daily-JKPasmtXeE",
+        "arn:aws:airflow-serverless:us-east-1:894566155139:workflow/gharchive-daily-JKPasmtXeE/*"
+      ]
+    },
+    {
+      "Sid": "ReadAthenaQueryHistoryForScanStats",
+      "Effect": "Allow",
+      "Action": [
+        "athena:ListQueryExecutions",
+        "athena:BatchGetQueryExecution"
+      ],
+      "Resource": "arn:aws:athena:us-east-1:894566155139:workgroup/gharchive"
+    }
+  ]
+}
