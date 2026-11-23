@@ -1,5 +1,5 @@
 # GH Archive daily pipeline — MWAA Serverless (Airflow 3) workflow definition
-# Step 6.1: one task only (Glue raw -> silver). Download (6.3) and dbt (6.5) come later.
+# Step 6.5: download (24 Lambda calls, one per hour, in parallel) -> Glue raw->silver -> dbt build on Fargate
 #
 # Date rule:
 #   - manual run with override parameter run_date -> process that date (tests / backfill)
@@ -8,11 +8,44 @@
 # Not supported by MWAA Serverless (ignored if present): description, catchup,
 # max_active_runs, region_name. So a backfill must be started one date at a time:
 # wait for a run to finish before starting the next.
+#
+# download_00 holds the shared settings (&download); download_01..23 reuse them (<<: *download)
+# and only change task_id and the hour.
 gharchive_daily:
   schedule: null            # manual only for now; daily schedule comes in 6.8
   params:
-    run_date: ""            # override per run, e.g. {"run_date": "2026-09-27"}
+    run_date: ""            # override per run, e.g. {"run_date": "2026-09-28"}
   tasks:
+    download_00: &download
+      task_id: download_00
+      operator: airflow.providers.amazon.aws.operators.lambda_function.LambdaInvokeFunctionOperator
+      function_name: gharchive-ingest-hour
+      payload: '{"date": "{{ params.run_date or ds }}", "hour": 0}'
+      retries: 2            # downloads are idempotent, so retrying is safe
+    download_01: { <<: *download, task_id: download_01, payload: '{"date": "{{ params.run_date or ds }}", "hour": 1}' }
+    download_02: { <<: *download, task_id: download_02, payload: '{"date": "{{ params.run_date or ds }}", "hour": 2}' }
+    download_03: { <<: *download, task_id: download_03, payload: '{"date": "{{ params.run_date or ds }}", "hour": 3}' }
+    download_04: { <<: *download, task_id: download_04, payload: '{"date": "{{ params.run_date or ds }}", "hour": 4}' }
+    download_05: { <<: *download, task_id: download_05, payload: '{"date": "{{ params.run_date or ds }}", "hour": 5}' }
+    download_06: { <<: *download, task_id: download_06, payload: '{"date": "{{ params.run_date or ds }}", "hour": 6}' }
+    download_07: { <<: *download, task_id: download_07, payload: '{"date": "{{ params.run_date or ds }}", "hour": 7}' }
+    download_08: { <<: *download, task_id: download_08, payload: '{"date": "{{ params.run_date or ds }}", "hour": 8}' }
+    download_09: { <<: *download, task_id: download_09, payload: '{"date": "{{ params.run_date or ds }}", "hour": 9}' }
+    download_10: { <<: *download, task_id: download_10, payload: '{"date": "{{ params.run_date or ds }}", "hour": 10}' }
+    download_11: { <<: *download, task_id: download_11, payload: '{"date": "{{ params.run_date or ds }}", "hour": 11}' }
+    download_12: { <<: *download, task_id: download_12, payload: '{"date": "{{ params.run_date or ds }}", "hour": 12}' }
+    download_13: { <<: *download, task_id: download_13, payload: '{"date": "{{ params.run_date or ds }}", "hour": 13}' }
+    download_14: { <<: *download, task_id: download_14, payload: '{"date": "{{ params.run_date or ds }}", "hour": 14}' }
+    download_15: { <<: *download, task_id: download_15, payload: '{"date": "{{ params.run_date or ds }}", "hour": 15}' }
+    download_16: { <<: *download, task_id: download_16, payload: '{"date": "{{ params.run_date or ds }}", "hour": 16}' }
+    download_17: { <<: *download, task_id: download_17, payload: '{"date": "{{ params.run_date or ds }}", "hour": 17}' }
+    download_18: { <<: *download, task_id: download_18, payload: '{"date": "{{ params.run_date or ds }}", "hour": 18}' }
+    download_19: { <<: *download, task_id: download_19, payload: '{"date": "{{ params.run_date or ds }}", "hour": 19}' }
+    download_20: { <<: *download, task_id: download_20, payload: '{"date": "{{ params.run_date or ds }}", "hour": 20}' }
+    download_21: { <<: *download, task_id: download_21, payload: '{"date": "{{ params.run_date or ds }}", "hour": 21}' }
+    download_22: { <<: *download, task_id: download_22, payload: '{"date": "{{ params.run_date or ds }}", "hour": 22}' }
+    download_23: { <<: *download, task_id: download_23, payload: '{"date": "{{ params.run_date or ds }}", "hour": 23}' }
+
     transform:
       task_id: transform
       operator: airflow.providers.amazon.aws.operators.glue.GlueJobOperator
@@ -20,4 +53,25 @@ gharchive_daily:
       script_args:
         "--date": "{{ params.run_date or ds }}"   # --raw-base / --silver-base use the job defaults
       wait_for_completion: true
-      retries: 0            # fail fast while testing; raise later
+      retries: 0
+      dependencies: [download_00, download_01, download_02, download_03, download_04, download_05,
+                     download_06, download_07, download_08, download_09, download_10, download_11,
+                     download_12, download_13, download_14, download_15, download_16, download_17,
+                     download_18, download_19, download_20, download_21, download_22, download_23]
+
+    dbt_build:
+      task_id: dbt_build
+      operator: airflow.providers.amazon.aws.operators.ecs.EcsRunTaskOperator
+      cluster: gharchive
+      task_definition: gharchive-dbt           # latest revision; command = build --target prod
+      launch_type: FARGATE
+      overrides: {}                            # use the task definition as is
+      network_configuration:
+        awsvpcConfiguration:
+          subnets: [subnet-025c9b45528b64229, subnet-0dcb0a8dff47779a2, subnet-01adcd02b90107ccd,
+                    subnet-079126a852385b644, subnet-0d2d4f546e53ca39a, subnet-0147839bc3ebe9d71]
+          securityGroups: [sg-07b6bcc0831840e52]
+          assignPublicIp: ENABLED
+      wait_for_completion: true                # fails if the container exits non-zero (e.g. a dbt test fails)
+      retries: 0
+      dependencies: [transform]
