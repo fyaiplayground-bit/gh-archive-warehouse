@@ -1,16 +1,32 @@
+{{ config(
+    materialized = 'incremental',
+    incremental_strategy = 'merge',
+    unique_key = 'event_id',
+    table_type = 'iceberg',
+    partitioned_by = ['event_date'],
+    s3_data_naming = 'schema_table_unique'
+) }}
+
 -- One row per pull-request-related event, unified across 4 event types.
 -- Every row carries the PR business key (base_repo_id, pr_number) and pr_sk = md5 of it (macro pr_sk),
 -- so fact_pull_request can GROUP BY pr_sk without looking anything up.
 --   PullRequestEvent / PullRequestReviewEvent / PullRequestReviewCommentEvent: number in payload.pull_request
 --   IssueCommentEvent on a PR (payload.issue.pull_request present): number in payload.issue; no PR id or branches
+--
+-- Step 6.7: a table, not a view, so the JSON parsing runs once per new day instead of on every reference.
 
 with pr_related as (
 
     select *
     from {{ ref('stg_events') }}
-    where event_type in ('PullRequestEvent', 'PullRequestReviewEvent', 'PullRequestReviewCommentEvent')
-       or (event_type = 'IssueCommentEvent'
-           and json_extract(payload_json, '$.issue.pull_request') is not null)
+    where (
+        event_type in ('PullRequestEvent', 'PullRequestReviewEvent', 'PullRequestReviewCommentEvent')
+        or (event_type = 'IssueCommentEvent'
+            and json_extract(payload_json, '$.issue.pull_request') is not null)
+    )
+    {% if is_incremental() %}
+      and event_date >= {{ incremental_cutoff('event_date') }}
+    {% endif %}
 
 ),
 
