@@ -1,18 +1,24 @@
 # GH Archive daily pipeline — MWAA Serverless (Airflow 3) workflow definition
 # Step 6.5: download (24 Lambda calls, one per hour, in parallel) -> Glue raw->silver -> dbt build on Fargate
+# Step 6.8: runs every day at 02:37 UTC and processes the previous UTC day.
 #
 # Date rule:
 #   - manual run with override parameter run_date -> process that date (tests / backfill)
-#   - otherwise -> Airflow logical date ({{ ds }}), i.e. "yesterday" once scheduled
+#   - otherwise -> {{ ds }} minus 1 day. In Airflow 3 a cron schedule uses CronTriggerTimetable
+#     by default, so a scheduled run's logical date ({{ ds }}) is the day it RUNS, not the day
+#     before. The 02:37 UTC run on 12-02 has ds = 12-02 and must process 12-01.
 #
 # Not supported by MWAA Serverless (ignored if present): description, catchup,
 # max_active_runs, region_name. So a backfill must be started one date at a time:
-# wait for a run to finish before starting the next.
+# wait for a run to finish before starting the next (orchestration/backfill.py does this).
+#
+# Alerts live outside this file (6.8): EventBridge rule on "Workflow Run Failed / Timeout"
+# -> SNS gharchive-alerts; CloudWatch alarm on missing GH Archive hours -> same topic.
 #
 # download_00 holds the shared settings (&download); download_01..23 reuse them (<<: *download)
 # and only change task_id and the hour.
 gharchive_daily:
-  schedule: null            # manual only for now; daily schedule comes in 6.8
+  schedule: "37 2 * * *"    # every day 02:37 UTC (off the hour: top-of-hour is the busiest time)
   params:
     run_date: ""            # override per run, e.g. {"run_date": "2026-09-28"}
   tasks:
@@ -20,38 +26,38 @@ gharchive_daily:
       task_id: download_00
       operator: airflow.providers.amazon.aws.operators.lambda_function.LambdaInvokeFunctionOperator
       function_name: gharchive-ingest-hour
-      payload: '{"date": "{{ params.run_date or ds }}", "hour": 0}'
+      payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 0}'
       retries: 2            # downloads are idempotent, so retrying is safe
-    download_01: { <<: *download, task_id: download_01, payload: '{"date": "{{ params.run_date or ds }}", "hour": 1}' }
-    download_02: { <<: *download, task_id: download_02, payload: '{"date": "{{ params.run_date or ds }}", "hour": 2}' }
-    download_03: { <<: *download, task_id: download_03, payload: '{"date": "{{ params.run_date or ds }}", "hour": 3}' }
-    download_04: { <<: *download, task_id: download_04, payload: '{"date": "{{ params.run_date or ds }}", "hour": 4}' }
-    download_05: { <<: *download, task_id: download_05, payload: '{"date": "{{ params.run_date or ds }}", "hour": 5}' }
-    download_06: { <<: *download, task_id: download_06, payload: '{"date": "{{ params.run_date or ds }}", "hour": 6}' }
-    download_07: { <<: *download, task_id: download_07, payload: '{"date": "{{ params.run_date or ds }}", "hour": 7}' }
-    download_08: { <<: *download, task_id: download_08, payload: '{"date": "{{ params.run_date or ds }}", "hour": 8}' }
-    download_09: { <<: *download, task_id: download_09, payload: '{"date": "{{ params.run_date or ds }}", "hour": 9}' }
-    download_10: { <<: *download, task_id: download_10, payload: '{"date": "{{ params.run_date or ds }}", "hour": 10}' }
-    download_11: { <<: *download, task_id: download_11, payload: '{"date": "{{ params.run_date or ds }}", "hour": 11}' }
-    download_12: { <<: *download, task_id: download_12, payload: '{"date": "{{ params.run_date or ds }}", "hour": 12}' }
-    download_13: { <<: *download, task_id: download_13, payload: '{"date": "{{ params.run_date or ds }}", "hour": 13}' }
-    download_14: { <<: *download, task_id: download_14, payload: '{"date": "{{ params.run_date or ds }}", "hour": 14}' }
-    download_15: { <<: *download, task_id: download_15, payload: '{"date": "{{ params.run_date or ds }}", "hour": 15}' }
-    download_16: { <<: *download, task_id: download_16, payload: '{"date": "{{ params.run_date or ds }}", "hour": 16}' }
-    download_17: { <<: *download, task_id: download_17, payload: '{"date": "{{ params.run_date or ds }}", "hour": 17}' }
-    download_18: { <<: *download, task_id: download_18, payload: '{"date": "{{ params.run_date or ds }}", "hour": 18}' }
-    download_19: { <<: *download, task_id: download_19, payload: '{"date": "{{ params.run_date or ds }}", "hour": 19}' }
-    download_20: { <<: *download, task_id: download_20, payload: '{"date": "{{ params.run_date or ds }}", "hour": 20}' }
-    download_21: { <<: *download, task_id: download_21, payload: '{"date": "{{ params.run_date or ds }}", "hour": 21}' }
-    download_22: { <<: *download, task_id: download_22, payload: '{"date": "{{ params.run_date or ds }}", "hour": 22}' }
-    download_23: { <<: *download, task_id: download_23, payload: '{"date": "{{ params.run_date or ds }}", "hour": 23}' }
+    download_01: { <<: *download, task_id: download_01, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 1}' }
+    download_02: { <<: *download, task_id: download_02, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 2}' }
+    download_03: { <<: *download, task_id: download_03, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 3}' }
+    download_04: { <<: *download, task_id: download_04, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 4}' }
+    download_05: { <<: *download, task_id: download_05, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 5}' }
+    download_06: { <<: *download, task_id: download_06, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 6}' }
+    download_07: { <<: *download, task_id: download_07, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 7}' }
+    download_08: { <<: *download, task_id: download_08, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 8}' }
+    download_09: { <<: *download, task_id: download_09, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 9}' }
+    download_10: { <<: *download, task_id: download_10, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 10}' }
+    download_11: { <<: *download, task_id: download_11, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 11}' }
+    download_12: { <<: *download, task_id: download_12, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 12}' }
+    download_13: { <<: *download, task_id: download_13, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 13}' }
+    download_14: { <<: *download, task_id: download_14, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 14}' }
+    download_15: { <<: *download, task_id: download_15, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 15}' }
+    download_16: { <<: *download, task_id: download_16, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 16}' }
+    download_17: { <<: *download, task_id: download_17, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 17}' }
+    download_18: { <<: *download, task_id: download_18, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 18}' }
+    download_19: { <<: *download, task_id: download_19, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 19}' }
+    download_20: { <<: *download, task_id: download_20, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 20}' }
+    download_21: { <<: *download, task_id: download_21, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 21}' }
+    download_22: { <<: *download, task_id: download_22, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 22}' }
+    download_23: { <<: *download, task_id: download_23, payload: '{"date": "{{ params.run_date or macros.ds_add(ds, -1) }}", "hour": 23}' }
 
     transform:
       task_id: transform
       operator: airflow.providers.amazon.aws.operators.glue.GlueJobOperator
       job_name: gharchive-transform-events
       script_args:
-        "--date": "{{ params.run_date or ds }}"   # --raw-base / --silver-base use the job defaults
+        "--date": "{{ params.run_date or macros.ds_add(ds, -1) }}"   # --raw-base / --silver-base use the job defaults
       wait_for_completion: true
       retries: 0
       dependencies: [download_00, download_01, download_02, download_03, download_04, download_05,
@@ -74,4 +80,3 @@ gharchive_daily:
           assignPublicIp: ENABLED
       wait_for_completion: true                # fails if the container exits non-zero (e.g. a dbt test fails)
       retries: 0
-      dependencies: [transform]

@@ -1,0 +1,7 @@
+{
+  "source": ["aws.airflow-serverless"],
+  "detail-type": [
+    "MWAA Serverless Workflow Run Failed",
+    "MWAA Serverless Workflow Run Timeout"
+  ]
+}
