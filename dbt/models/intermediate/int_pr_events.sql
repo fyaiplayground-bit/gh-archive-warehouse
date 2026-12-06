@@ -1,7 +1,7 @@
 {{ config(
     materialized = 'incremental',
     incremental_strategy = 'merge',
-    unique_key = 'event_id',
+    unique_key = 'event_sk',
     table_type = 'iceberg',
     partitioned_by = ['event_date'],
     s3_data_naming = 'schema_table_unique'
@@ -14,6 +14,7 @@
 --   IssueCommentEvent on a PR (payload.issue.pull_request present): number in payload.issue; no PR id or branches
 --
 -- Step 6.7: a table, not a view, so the JSON parsing runs once per new day instead of on every reference.
+-- Step 6.8: merged on event_sk (event_id + event_date), because event_id repeats across days (see stg_events).
 
 with pr_related as (
 
@@ -33,6 +34,7 @@ with pr_related as (
 unified as (
 
     select
+        event_sk,
         event_id,
         event_ts,
         event_date,

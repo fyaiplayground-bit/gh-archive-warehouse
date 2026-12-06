@@ -1,5 +1,6 @@
 -- One row per public event (transaction fact, factless: the measure is COUNT(*)).
--- Incremental merge on event_id, re-processing the last 2 days to catch late-arriving data.
+-- Incremental merge on event_sk (event_id + event_date: event ids repeat across days, see stg_events),
+-- re-processing the last 2 days to catch late-arriving data.
 -- repo_sk: point-in-time join to dim_repo (the repo version valid when the event happened);
 -- no match (e.g. an event with a null repo_id) -> '-1', the unknown member, so no row drops out of joins.
 -- The 2-day lookback also re-links recent events if dim_repo gains a new version after they were loaded.
@@ -7,7 +8,7 @@
 {{ config(
     materialized='incremental',
     incremental_strategy='merge',
-    unique_key='event_id',
+    unique_key='event_sk',
     partitioned_by=['event_date']
 ) }}
 
@@ -23,6 +24,7 @@ with events as (
 )
 
 select
+    e.event_sk,
     e.event_id,
     e.event_ts,
     e.event_type,

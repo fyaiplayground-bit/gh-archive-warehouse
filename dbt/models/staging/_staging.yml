@@ -8,11 +8,17 @@ models:
       Non-public events are filtered out here (out of scope for gold).
       Semantic duplicate pushes (same push_id recorded as two PushEvents with different event_ids;
       170 on 2026-09-27) are reduced to one row per push_id, keeping the smallest event_id.
+      An event's identity is (event_id, event_date) = event_sk: GitHub event ids repeat across days
+      (two independent id ranges; 3,647 collisions found on 2026-12-05).
     columns:
-      - name: event_id
-        description: "GitHub event id (text). Unique after silver de-duplication."
+      - name: event_sk
+        description: "Surrogate key of the event: md5(event_id, event_date), built by macro surrogate_key. Primary key and merge key."
         data_tests:
           - unique
+          - not_null
+      - name: event_id
+        description: "GitHub event id (text). Unique within a day only - the same id can name a different event on another day."
+        data_tests:
           - not_null
       - name: event_type
         description: "GitHub event type, e.g. PushEvent. One of the 16 types in seeds/event_types.csv."

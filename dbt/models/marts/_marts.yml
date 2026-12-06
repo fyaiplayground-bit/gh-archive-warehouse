@@ -112,13 +112,18 @@ models:
   - name: fact_activity
     description: >
       One row per public event (transaction fact, factless: the measure is COUNT(*)).
-      Incremental merge on event_id with a 2-day lookback; partitioned by event_date.
+      Incremental merge on event_sk (event_id + event_date; event ids repeat across days) with a
+      2-day lookback; partitioned by event_date.
       repo_sk points to the dim_repo version valid at event_ts (point-in-time join).
     columns:
-      - name: event_id
-        description: "GitHub event id; degenerate dimension and primary key."
+      - name: event_sk
+        description: "Surrogate key of the event: md5(event_id, event_date). Primary key and merge key."
         data_tests:
           - unique
+          - not_null
+      - name: event_id
+        description: "GitHub event id; degenerate dimension (unique within a day only)."
+        data_tests:
           - not_null
       - name: event_ts
         description: "When the event happened (UTC)."

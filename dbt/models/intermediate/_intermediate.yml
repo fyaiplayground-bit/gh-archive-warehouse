@@ -12,10 +12,14 @@ models:
         description: "Surrogate key of the PR: md5(base_repo_id, pr_number), built by macro pr_sk."
         data_tests:
           - not_null
-      - name: event_id
-        description: "Source event id."
+      - name: event_sk
+        description: "Surrogate key of the source event: md5(event_id, event_date), from stg_events. Primary key and merge key."
         data_tests:
           - unique
+          - not_null
+      - name: event_id
+        description: "Source event id (unique within a day only)."
+        data_tests:
           - not_null
       - name: event_category
         description: "Friendlier name for event_type: pr_action, review, review_comment, conversation_comment."
